@@ -1,0 +1,24 @@
+{
+  "name": "walking-pad-controller",
+  "module": "index.tsx",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "bun index.tsx",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@abandonware/noble": "^1.9.2-26",
+    "@opentui/core": "latest",
+    "@opentui/react": "latest"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "trustedDependencies": [
+    "@abandonware/noble"
+  ]
+}
