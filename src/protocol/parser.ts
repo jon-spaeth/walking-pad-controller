@@ -113,37 +113,3 @@ export function parseTreadmillData(data: Uint8Array): WalkingPadStatus | null {
     heartRate,
   };
 }
-
-/**
- * Parse ESLINKER vendor notification (characteristic fff1).
- * Format varies by device model. For now, try to extract speed from common positions.
- * This is a best-effort parser; the FTMS 2acd stream is more reliable.
- */
-export function parseEslinkerNotification(
-  data: Uint8Array,
-): WalkingPadStatus | null {
-  // ESLINKER fff1 packets are typically short (5-17 bytes).
-  // Speed is usually in byte 3-4 depending on model.
-  // For now, we rely more on FTMS 2acd data, so this is optional parsing.
-
-  if (data.length < 4) return null;
-
-  // Attempt to extract speed from byte 3 (common in RHYTHM_FUN/YPOO)
-  // Speed is typically [speed*10] in some models, or [speed] in others
-  const possibleSpeed = data[3]! / 10.0;
-
-  // Only return if speed is in reasonable range
-  if (possibleSpeed >= 0 && possibleSpeed <= 10) {
-    return {
-      beltState: possibleSpeed > 0 ? BeltState.Running : BeltState.Idle,
-      speed: possibleSpeed,
-      averageSpeed: 0,
-      totalDistance: 0,
-      elapsedTime: 0,
-      totalEnergy: 0,
-      heartRate: 0,
-    };
-  }
-
-  return null;
-}

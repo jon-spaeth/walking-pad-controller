@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useKeyboard } from "@opentui/react";
-import type { WalkingPadController, ProtocolVariant } from "./controller";
+import type { WalkingPadController } from "./controller";
 import type { BleDevice } from "./ble/types";
 import {
   BeltState,
@@ -60,39 +60,29 @@ function DeviceList({
 function Dashboard({
   status,
   message,
-  connectionInfo,
-  bleLog,
-  showDiag,
-  variantLabel,
+  targetSpeed,
+  running,
 }: {
   status: WalkingPadStatus | null;
   message: string;
-  connectionInfo: string;
-  bleLog: string[];
-  showDiag: boolean;
-  variantLabel: string;
+  targetSpeed: number;
+  running: boolean;
 }) {
-  const beltLabel =
-    status?.beltState === BeltState.Running
-      ? "Running"
-      : status?.beltState === BeltState.Paused
-        ? "Paused"
-        : "Stopped";
-
-  const beltColor =
-    status?.beltState === BeltState.Running ? "#00FF00" : "#FF6666";
+  const displaySpeed = status?.speed ?? (running ? targetSpeed : 0);
+  const beltLabel = running ? "Running" : "Stopped";
+  const beltColor = running ? "#00FF00" : "#FF6666";
 
   const distanceKm = status ? (status.totalDistance / 1000).toFixed(2) : "---";
   const calories = status ? status.totalEnergy : 0;
 
   return (
     <box flexDirection="column" padding={1} gap={1}>
-      <text content={` Walking Pad Controller [${variantLabel}] `} fg="#000000" bg="#00CCFF" />
+      <text content=" Walking Pad Controller " fg="#000000" bg="#00CCFF" />
 
       <box flexDirection="column" gap={0}>
         <box flexDirection="row" gap={2}>
           <text
-            content={`  Speed: ${status ? status.speed.toFixed(1) : "---"} km/h`}
+            content={`  Speed: ${displaySpeed.toFixed(1)} km/h`}
             fg="#FFFFFF"
           />
           <text
@@ -115,23 +105,10 @@ function Dashboard({
 
       <box flexDirection="column">
         <text content="  [↑] Speed up   [↓] Speed down" fg="#888888" />
-        <text content="  [S] Start      [X] Stop" fg="#888888" />
-        <text content="  [1] CADENZA [2] RHYTHM_FUN [3] COSTAWAY [4] ESANGLINKER" fg="#888888" />
-        <text content="  [F] FTMS start  [C] Custom ctrl  [W] Write mode" fg="#888888" />
-        <text content="  [B] Brute force  [D] Diag  [Q] Quit" fg="#888888" />
+        <text content="  [S] Start      [X] Stop       [Q] Quit" fg="#888888" />
       </box>
 
       {message ? <text content={`  ${message}`} fg="#FFFF00" /> : null}
-      {showDiag ? (
-        <box flexDirection="column">
-          <text content="  Connection Info:" fg="#00CCFF" />
-          <text content={connectionInfo} fg="#AAAAAA" />
-          <text content="  BLE Log (last 30):" fg="#00CCFF" />
-          {bleLog.slice(-30).map((line, i) => (
-            <text key={i} content={`  ${line}`} fg="#666666" />
-          ))}
-        </box>
-      ) : null}
     </box>
   );
 }
@@ -142,8 +119,6 @@ export function App({ controller }: { controller: WalkingPadController }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [status, setStatus] = useState<WalkingPadStatus | null>(null);
   const [message, setMessage] = useState("");
-  const [showDiag, setShowDiag] = useState(false);
-  const [bleLog, setBleLog] = useState<string[]>([]);
   const busyRef = useRef(false);
 
   const showMessage = useCallback((msg: string, durationMs = 3000) => {
@@ -153,10 +128,6 @@ export function App({ controller }: { controller: WalkingPadController }) {
     }
   }, []);
 
-  const refreshLog = useCallback(() => {
-    setBleLog([...controller.getBleLog()]);
-  }, [controller]);
-
   const doScan = useCallback(async () => {
     setScreen("scanning");
     try {
@@ -164,13 +135,11 @@ export function App({ controller }: { controller: WalkingPadController }) {
       const walkingPads = controller.getWalkingPadDevices();
 
       if (walkingPads.length === 1) {
-        // Auto-connect to the only walking pad found
         setScreen("connecting");
         try {
           await controller.connectToDevice(walkingPads[0]!);
           setScreen("dashboard");
-          showMessage(`Connected to ${walkingPads[0]!.name ?? "Walking Pad"} [${controller.getProtocolInfo()}]`);
-          refreshLog();
+          showMessage(`Connected to ${walkingPads[0]!.name ?? "Walking Pad"}`);
           return;
         } catch (err: any) {
           showMessage(`Auto-connect failed: ${err.message}`, 10000);
@@ -184,13 +153,11 @@ export function App({ controller }: { controller: WalkingPadController }) {
       showMessage(`Scan error: ${err.message}`);
       setScreen("devices");
     }
-  }, [controller, showMessage, refreshLog]);
+  }, [controller, showMessage]);
 
-  // Start scanning on mount (or direct connect if env var set)
   useEffect(() => {
     const directDeviceId = Bun.env.WALKING_PAD_DEVICE_ID;
     if (directDeviceId) {
-      // Skip scanning, connect directly
       setScreen("connecting");
       showMessage(`Connecting to ${directDeviceId}...`);
       controller
@@ -202,8 +169,7 @@ export function App({ controller }: { controller: WalkingPadController }) {
         })
         .then(() => {
           setScreen("dashboard");
-          showMessage(`Connected! [${controller.getProtocolInfo()}]`);
-          refreshLog();
+          showMessage("Connected!");
         })
         .catch((err: any) => {
           showMessage(`Connection failed: ${err.message}`, 10000);
@@ -214,7 +180,6 @@ export function App({ controller }: { controller: WalkingPadController }) {
     }
   }, []);
 
-  // Listen for status updates
   useEffect(() => {
     controller.onStatus((s) => setStatus(s));
     controller.onDisconnect(() => {
@@ -223,19 +188,11 @@ export function App({ controller }: { controller: WalkingPadController }) {
     });
   }, [controller]);
 
-  // Periodically refresh BLE log when diagnostics are visible
-  useEffect(() => {
-    if (!showDiag) return;
-    const interval = setInterval(refreshLog, 1000);
-    return () => clearInterval(interval);
-  }, [showDiag, refreshLog]);
-
   useKeyboard((event) => {
     if (busyRef.current) return;
 
     const name = event.name;
 
-    // Global quit
     if (name === "q") {
       busyRef.current = true;
       controller
@@ -257,8 +214,7 @@ export function App({ controller }: { controller: WalkingPadController }) {
           .connectByIndex(selectedIndex)
           .then(() => {
             setScreen("dashboard");
-            showMessage(`Connected! [${controller.getProtocolInfo()}]`);
-            refreshLog();
+            showMessage("Connected!");
           })
           .catch((err: any) => {
             showMessage(`Connect error: ${err.message}`, 10000);
@@ -277,198 +233,37 @@ export function App({ controller }: { controller: WalkingPadController }) {
 
     if (screen === "dashboard") {
       if (name === "up") {
-        const current = status?.speed ?? 0;
-        const next = Math.min(current + SPEED_STEP_KMH, MAX_SPEED_KMH);
+        const next = Math.min(controller.targetSpeed + SPEED_STEP_KMH, MAX_SPEED_KMH);
         busyRef.current = true;
         controller
           .setSpeed(next)
-          .then(() => {
-            showMessage(`Speed → ${next.toFixed(1)} km/h`);
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
+          .then(() => showMessage(`Speed → ${next.toFixed(1)} km/h`))
+          .catch((err: any) => showMessage(`Error: ${err.message}`))
+          .finally(() => { busyRef.current = false; });
       } else if (name === "down") {
-        const current = status?.speed ?? 0;
-        const next = Math.max(current - SPEED_STEP_KMH, MIN_SPEED_KMH);
-        if (current > 0) {
+        const next = Math.max(controller.targetSpeed - SPEED_STEP_KMH, MIN_SPEED_KMH);
+        if (controller.targetSpeed > 0) {
           busyRef.current = true;
           controller
             .setSpeed(next)
-            .then(() => {
-              showMessage(`Speed → ${next.toFixed(1)} km/h`);
-              refreshLog();
-            })
-            .catch((err: any) => {
-              showMessage(`Error: ${err.message}`);
-              refreshLog();
-            })
-            .finally(() => {
-              busyRef.current = false;
-            });
+            .then(() => showMessage(`Speed → ${next.toFixed(1)} km/h`))
+            .catch((err: any) => showMessage(`Error: ${err.message}`))
+            .finally(() => { busyRef.current = false; });
         }
       } else if (name === "s") {
         busyRef.current = true;
         controller
           .start()
-          .then(() => {
-            showMessage(`Belt started [${controller.variantLabel}]`);
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
+          .then(() => showMessage("Belt started"))
+          .catch((err: any) => showMessage(`Error: ${err.message}`))
+          .finally(() => { busyRef.current = false; });
       } else if (name === "x") {
         busyRef.current = true;
         controller
           .stop()
-          .then(() => {
-            showMessage("Belt stopped");
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
-      } else if (name === "1") {
-        // Switch to CADENZA variant
-        busyRef.current = true;
-        controller
-          .setVariant("cadenza")
-          .then(() => {
-            showMessage("Switched to CADENZA — press [S] to start");
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
-      } else if (name === "2") {
-        // Switch to RHYTHM_FUN variant
-        busyRef.current = true;
-        controller
-          .setVariant("rhythm_fun")
-          .then(() => {
-            showMessage("Switched to RHYTHM_FUN — press [S] to start");
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
-      } else if (name === "3") {
-        // Switch to COSTAWAY variant
-        busyRef.current = true;
-        controller
-          .setVariant("costaway")
-          .then(() => {
-            showMessage("Switched to COSTAWAY — press [S] to start");
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
-      } else if (name === "4") {
-        // Switch to ESANGLINKER variant (with handshake)
-        busyRef.current = true;
-        showMessage("Switching to ESANGLINKER (handshake)...", 0);
-        controller
-          .setVariant("esanglinker")
-          .then(() => {
-            showMessage("Switched to ESANGLINKER — press [S] to start");
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
-      } else if (name === "w") {
-        // Toggle BLE write mode
-        const withResp = controller.toggleWriteMode();
-        showMessage(`Write mode: ${withResp ? "WRITE (with response)" : "WRITE_NO_RESPONSE"}`);
-        refreshLog();
-      } else if (name === "b") {
-        // Brute force: try ALL combos of write mode + variant + start method
-        busyRef.current = true;
-        showMessage("Brute forcing all combos...", 0);
-        controller
-          .bruteForce((msg) => {
-            showMessage(msg, 0);
-            refreshLog();
-          })
-          .then(() => {
-            showMessage(`Done — variant: ${controller.variantLabel}, write: ${controller.getWriteMode() ? "withResp" : "noResp"}`);
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
-      } else if (name === "c") {
-        // Try custom control characteristic (d18d2c10...) inside FTMS
-        busyRef.current = true;
-        showMessage("Trying custom control (d18d2c10)...", 0);
-        controller
-          .tryCustomControl()
-          .then((result) => {
-            showMessage(`Custom: ${result}`);
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`Custom error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
-      } else if (name === "f") {
-        // Try FTMS control point (2ad9) — might work after vendor init unlocks it
-        busyRef.current = true;
-        showMessage("Trying FTMS control point (2ad9)...", 0);
-        controller
-          .tryFtmsStart()
-          .then((result) => {
-            showMessage(`FTMS: ${result}`);
-            refreshLog();
-          })
-          .catch((err: any) => {
-            showMessage(`FTMS error: ${err.message}`);
-            refreshLog();
-          })
-          .finally(() => {
-            busyRef.current = false;
-          });
-      } else if (name === "d") {
-        setShowDiag((v) => !v);
-        refreshLog();
+          .then(() => showMessage("Belt stopped"))
+          .catch((err: any) => showMessage(`Error: ${err.message}`))
+          .finally(() => { busyRef.current = false; });
       }
     }
   });
@@ -499,10 +294,8 @@ export function App({ controller }: { controller: WalkingPadController }) {
         <Dashboard
           status={status}
           message={message}
-          connectionInfo={controller.getConnectionInfo()}
-          bleLog={bleLog}
-          showDiag={showDiag}
-          variantLabel={controller.variantLabel}
+          targetSpeed={controller.targetSpeed}
+          running={controller.running}
         />
       );
   }
