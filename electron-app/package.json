@@ -1,0 +1,44 @@
+{
+  "name": "walking-pad-electron",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron .",
+    "dev": "npm run build && electron .",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder"
+  },
+  "dependencies": {
+    "@abandonware/noble": "^1.9.2-26",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "cross-spawn": "^7.0.6",
+    "electron": "^33",
+    "electron-builder": "^25",
+    "esbuild": "^0.24",
+    "typescript": "^5"
+  },
+  "build": {
+    "appId": "com.walkingpad.controller",
+    "productName": "Walking Pad",
+    "directories": {
+      "output": "out"
+    },
+    "files": [
+      "dist/**",
+      "node_modules/**"
+    ],
+    "mac": {
+      "category": "public.app-category.healthcare-fitness",
+      "target": "dmg",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false
+    }
+  }
+}
