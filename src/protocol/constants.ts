@@ -27,3 +27,6 @@ export const MIN_COMMAND_INTERVAL_MS = 200;
 export const MIN_SPEED_KMH = 0.5;
 export const MAX_SPEED_KMH = 6.0;
 export const SPEED_STEP_KMH = 0.5;
+
+// User weight in kg for calorie estimate (220 lbs ≈ 99.8 kg)
+export const USER_WEIGHT_KG = 99.8;

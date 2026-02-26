@@ -5,19 +5,18 @@ import {
   buildCadenzaInit,
   buildSetSpeed,
 } from "./protocol/commands";
-import { parseTreadmillData } from "./protocol/parser";
 import {
   MIN_COMMAND_INTERVAL_MS,
   MIN_SPEED_KMH,
   MAX_SPEED_KMH,
   SERVICE_UUID_SHORT,
+  USER_WEIGHT_KG,
 } from "./protocol/constants";
-import { type WalkingPadStatus } from "./protocol/types";
+import { BeltState, type WalkingPadStatus } from "./protocol/types";
 
 export class WalkingPadController {
   private adapter: BleAdapter;
   private lastCommandTime = 0;
-  private latestStatus: WalkingPadStatus | null = null;
   private statusCallback: ((status: WalkingPadStatus) => void) | null = null;
   private disconnectCallback: (() => void) | null = null;
   private lastScanResults: BleDevice[] = [];
@@ -27,7 +26,10 @@ export class WalkingPadController {
   private _running = false;
   private _targetSpeed = 0;
 
-  // CADENZA interactive handshake state
+  private _startTime = 0;
+  private _totalDistance = 0;
+  private _lastTickTime = 0;
+
   private _cadenzaReady = false;
   private _cadenzaHandshakeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -38,19 +40,13 @@ export class WalkingPadController {
       this.handleCadenzaNotification(data);
     });
 
-    this.adapter.onTreadmillData((data) => {
-      const status = parseTreadmillData(data);
-      if (status) {
-        this.latestStatus = status;
-        this.statusCallback?.(status);
-      }
-    });
-
     this.adapter.onDisconnect(() => {
-      this.latestStatus = null;
       this.initDone = false;
       this._running = false;
       this._cadenzaReady = false;
+      this._startTime = 0;
+      this._totalDistance = 0;
+      this._lastTickTime = 0;
       if (this._cadenzaHandshakeTimer) {
         clearTimeout(this._cadenzaHandshakeTimer);
         this._cadenzaHandshakeTimer = null;
@@ -62,10 +58,6 @@ export class WalkingPadController {
 
   /**
    * CADENZA interactive handshake — responds to device challenge packets.
-   *   [08 01 ff]                    → respond [08 01 01]
-   *   [08 04 01 00 00 01]           → respond with var2 + schedule var4
-   *   [08 03 X (X^245) (X^222)]     → respond with computed XOR values
-   *   [08 01 XX] / [08 02 XX XX]    → mark ready
    */
   private handleCadenzaNotification(data: Uint8Array): void {
     if (data.length === 3 && data[0] === 0x08 && data[1] === 0x01 && data[2] === 0xff) {
@@ -103,6 +95,33 @@ export class WalkingPadController {
     } else if (data.length === 4 && data[0] === 0x08 && data[1] === 0x02) {
       this._cadenzaReady = true;
     }
+  }
+
+  private emitStatus(): void {
+    const now = Date.now();
+    if (this._running && this._lastTickTime > 0) {
+      const dtSeconds = (now - this._lastTickTime) / 1000;
+      this._totalDistance += this._targetSpeed * dtSeconds * (1000 / 3600);
+    }
+    this._lastTickTime = now;
+
+    const elapsedTime = this._startTime > 0
+      ? Math.floor((now - this._startTime) / 1000)
+      : 0;
+
+    const hours = elapsedTime / 3600;
+    const met = this._targetSpeed > 0 ? 1.5 + this._targetSpeed * 0.5 : 0;
+
+    const status: WalkingPadStatus = {
+      beltState: this._running ? BeltState.Running : BeltState.Idle,
+      speed: this._targetSpeed,
+      averageSpeed: hours > 0 ? (this._totalDistance / 1000) / hours : 0,
+      totalDistance: Math.round(this._totalDistance),
+      elapsedTime,
+      totalEnergy: Math.round(met * USER_WEIGHT_KG * hours),
+      heartRate: 0,
+    };
+    this.statusCallback?.(status);
   }
 
   get running(): boolean {
@@ -162,13 +181,13 @@ export class WalkingPadController {
 
   private startSpeedLoop(): void {
     this.stopSpeedLoop();
+    this._lastTickTime = Date.now();
     this.speedLoopTimer = setInterval(async () => {
       if (!this._running || this._targetSpeed <= 0) return;
       try {
         await this.throttledWrite(buildSetSpeed(this._targetSpeed));
-      } catch {
-        // Ignore errors in speed loop
-      }
+      } catch {}
+      this.emitStatus();
     }, 500);
   }
 
@@ -189,6 +208,8 @@ export class WalkingPadController {
 
     if (!this._running) {
       this._targetSpeed = 2.0;
+      this._startTime = Date.now();
+      this._totalDistance = 0;
     }
     await this.throttledWrite(buildSetSpeed(this._targetSpeed));
 
@@ -197,12 +218,14 @@ export class WalkingPadController {
   }
 
   async stop(): Promise<void> {
+    this.emitStatus();
     this._running = false;
     this._targetSpeed = 0;
     this.stopSpeedLoop();
     await this.throttledWrite(buildSetSpeed(0));
     await Bun.sleep(200);
     await this.throttledWrite(buildStopBelt());
+    this.emitStatus();
   }
 
   async setSpeed(kmh: number): Promise<void> {
@@ -216,10 +239,24 @@ export class WalkingPadController {
     }
     this._targetSpeed = kmh;
     await this.throttledWrite(buildSetSpeed(kmh));
+    this.emitStatus();
   }
 
   getStatus(): WalkingPadStatus | null {
-    return this.latestStatus;
+    if (!this._startTime) return null;
+    const now = Date.now();
+    const elapsedTime = Math.floor((now - this._startTime) / 1000);
+    const hours = elapsedTime / 3600;
+    const met = this._targetSpeed > 0 ? 1.5 + this._targetSpeed * 0.5 : 0;
+    return {
+      beltState: this._running ? BeltState.Running : BeltState.Idle,
+      speed: this._targetSpeed,
+      averageSpeed: hours > 0 ? (this._totalDistance / 1000) / hours : 0,
+      totalDistance: Math.round(this._totalDistance),
+      elapsedTime,
+      totalEnergy: Math.round(met * USER_WEIGHT_KG * hours),
+      heartRate: 0,
+    };
   }
 
   onStatus(callback: (status: WalkingPadStatus) => void): void {
@@ -235,9 +272,7 @@ export class WalkingPadController {
     this._running = false;
     try {
       await this.throttledWrite(buildStopBelt());
-    } catch {
-      // Ignore errors when stopping before disconnect
-    }
+    } catch {}
     await this.adapter.disconnect();
   }
 

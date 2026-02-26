@@ -1,8 +1,6 @@
 import type { BleAdapter, BleDevice } from "./types";
 import {
-  FTMS_SERVICE_UUID,
   TREADMILL_DATA_UUID,
-  VENDOR_SERVICE_UUID,
   VENDOR_WRITE_UUID,
   VENDOR_NOTIFY_UUID,
 } from "../protocol/constants";
@@ -26,6 +24,7 @@ export class NobleAdapter implements BleAdapter {
   private treadmillDataCallbacks: Array<(data: Uint8Array) => void> = [];
   private disconnectCallbacks: Array<() => void> = [];
   private discoveredPeripherals: Map<string, any> = new Map();
+  private treadmillPollTimer: ReturnType<typeof setInterval> | null = null;
 
   async init(): Promise<void> {
     const noble = await import("@abandonware/noble");
@@ -96,33 +95,31 @@ export class NobleAdapter implements BleAdapter {
       for (const cb of this.disconnectCallbacks) cb();
     });
 
-    const { services } = await new Promise<{
-      services: any[];
-      characteristics: any[];
-    }>((resolve, reject) => {
-      peripheral.discoverAllServicesAndCharacteristics(
-        (err: Error | null, services: any[], characteristics: any[]) => {
-          if (err) reject(new Error(`Discovery failed: ${err.message}`));
-          else resolve({ services, characteristics });
-        },
-      );
+    const services: any[] = await new Promise((resolve, reject) => {
+      peripheral.discoverServices([], (err: Error | null, svcs: any[]) => {
+        if (err) reject(new Error(`Service discovery failed: ${err.message}`));
+        else resolve(svcs);
+      });
     });
 
-    // Find vendor service (fff0)
-    const vendorService = services.find(
-      (s: any) => s.uuid?.toLowerCase() === VENDOR_SERVICE_UUID,
-    );
+    console.log(`[BLE] Discovered ${services.length} services: ${services.map((s: any) => s.uuid).join(", ")}`);
 
-    if (!vendorService) {
-      await this.disconnect();
-      throw new Error(`Vendor service (fff0) not found`);
-    }
+    for (const service of services) {
+      const chars: any[] = await new Promise((resolve, reject) => {
+        service.discoverCharacteristics([], (err: Error | null, chars: any[]) => {
+          if (err) reject(new Error(`Char discovery failed: ${err.message}`));
+          else resolve(chars);
+        });
+      });
 
-    const vendorChars: any[] = vendorService.characteristics ?? [];
-    for (const char of vendorChars) {
-      const uuid = char.uuid?.toLowerCase();
-      if (uuid === VENDOR_WRITE_UUID) this.vendorWriteChar = char;
-      if (uuid === VENDOR_NOTIFY_UUID) this.vendorNotifyChar = char;
+      console.log(`[BLE]   Service ${service.uuid}: chars [${chars.map((c: any) => c.uuid).join(", ")}]`);
+
+      for (const char of chars) {
+        const uuid = (char.uuid ?? "").toLowerCase();
+        if (uuid === VENDOR_WRITE_UUID) this.vendorWriteChar = char;
+        else if (uuid === VENDOR_NOTIFY_UUID) this.vendorNotifyChar = char;
+        else if (uuid === TREADMILL_DATA_UUID) this.treadmillDataChar = char;
+      }
     }
 
     if (!this.vendorWriteChar) {
@@ -130,54 +127,60 @@ export class NobleAdapter implements BleAdapter {
       throw new Error(`Vendor write characteristic (fff2) not found`);
     }
 
-    // Find FTMS service (1826) for treadmill data
-    const ftmsService = services.find(
-      (s: any) => s.uuid?.toLowerCase() === FTMS_SERVICE_UUID,
-    );
-
-    if (ftmsService) {
-      const ftmsChars: any[] = ftmsService.characteristics ?? [];
-      for (const char of ftmsChars) {
-        if (char.uuid?.toLowerCase() === TREADMILL_DATA_UUID) {
-          this.treadmillDataChar = char;
-        }
-      }
-    }
-
-    // Subscribe to fff1 notifications (vendor / handshake)
     if (this.vendorNotifyChar) {
       this.vendorNotifyChar.on("data", (data: Buffer) => {
         const bytes = new Uint8Array(data);
         for (const cb of this.vendorCallbacks) cb(bytes);
       });
-
       await new Promise<void>((resolve) => {
         this.vendorNotifyChar.subscribe((err: Error | null) => {
-          if (err) console.error(`Subscribe fff1 failed: ${err.message}`);
+          if (err) console.error(`[BLE] Subscribe fff1 failed: ${err.message}`);
+          else console.log(`[BLE] Subscribed to fff1`);
           resolve();
         });
       });
     }
 
-    // Subscribe to 2acd notifications (FTMS treadmill data)
     if (this.treadmillDataChar) {
-      this.treadmillDataChar.on("data", (data: Buffer) => {
+      console.log(`[BLE] Found 2acd, subscribing...`);
+
+      const emitTreadmillData = (data: Buffer) => {
         const bytes = new Uint8Array(data);
         for (const cb of this.treadmillDataCallbacks) cb(bytes);
+      };
+
+      this.treadmillDataChar.on("data", (data: Buffer) => {
+        emitTreadmillData(data);
       });
 
       await new Promise<void>((resolve) => {
         this.treadmillDataChar.subscribe((err: Error | null) => {
-          if (err) console.error(`Subscribe 2acd failed: ${err.message}`);
+          if (err) console.error(`[BLE] Subscribe 2acd failed: ${err.message}`);
+          else console.log(`[BLE] Subscribed to 2acd`);
           resolve();
         });
       });
+
+      const pollChar = this.treadmillDataChar;
+      this.treadmillPollTimer = setInterval(() => {
+        pollChar.read((err: Error | null, data: Buffer) => {
+          if (!err && data && data.length >= 4) {
+            emitTreadmillData(data);
+          }
+        });
+      }, 1000);
+    } else {
+      console.warn(`[BLE] 2acd characteristic NOT found`);
     }
 
     this.connected = true;
   }
 
   async disconnect(): Promise<void> {
+    if (this.treadmillPollTimer) {
+      clearInterval(this.treadmillPollTimer);
+      this.treadmillPollTimer = null;
+    }
     if (this.peripheral) {
       await new Promise<void>((resolve) => {
         this.peripheral.disconnect(() => resolve());
