@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0a0a0f" />
+<title>Walking Pad Remote</title>
+<style>
+  :root { color-scheme: dark; --bg:#0a0a0f; --card:#15151d; --fg:#f2f2f7; --dim:#8b8b99; --go:#22c55e; --stop:#ef4444; --accent:#38bdf8; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,-apple-system,sans-serif;
+         min-height:100dvh; padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)); display:flex; justify-content:center; }
+  main { width:100%; max-width:440px; display:flex; flex-direction:column; gap:14px; }
+  h1 { font-size:18px; margin:4px 0; font-weight:600; }
+  .card { background:var(--card); border-radius:16px; padding:16px; }
+  button { font:inherit; color:var(--fg); background:#262633; border:0; border-radius:14px; padding:14px; min-height:56px; cursor:pointer; touch-action:manipulation; }
+  button:active { filter:brightness(1.25); }
+  button:disabled { opacity:.4; cursor:default; }
+  .primary { background:var(--accent); color:#04141c; font-weight:700; }
+  #connectView, #controlView { display:flex; flex-direction:column; gap:14px; }
+  .speed { text-align:center; }
+  .speed .num { font-size:84px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; }
+  .speed .unit { color:var(--dim); font-size:18px; }
+  .speed .alt { color:var(--dim); font-size:14px; margin-top:4px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; }
+  .stats b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+  .stats span { color:var(--dim); font-size:12px; }
+  #startStop { min-height:84px; font-size:24px; font-weight:800; }
+  #startStop.go { background:var(--go); color:#052e12; }
+  #startStop.stop { background:var(--stop); color:#fff; }
+  .small { color:var(--dim); font-size:13px; }
+  .err { color:#fca5a5; }
+  .link { background:none; color:var(--dim); min-height:0; padding:6px; font-size:13px; text-decoration:underline; }
+  .hidden { display:none !important; }
+  .presets { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .presets button { padding:10px 0; min-height:44px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Walking Pad Remote</h1>
+
+  <section id="unsupported" class="card hidden">
+    <b>This browser can't use Bluetooth web apps.</b>
+    <p class="small">On Android, use Chrome. On a computer, use Chrome or Edge. On iPhone/iPad, Safari doesn't support this &mdash; install the free <b>Bluefy</b> browser and open this page there.</p>
+  </section>
+
+  <section id="connectView">
+    <div class="card">
+      <p style="margin-top:0">Turn the treadmill on, stand near it, then tap Connect and pick it from the list.</p>
+      <button id="connectBtn" class="primary" style="width:100%">Connect</button>
+      <p id="connectErr" class="small err"></p>
+      <button id="showAllBtn" class="link">Don't see it? Show all Bluetooth devices</button>
+    </div>
+  </section>
+
+  <section id="controlView" class="hidden">
+    <div class="card speed">
+      <div class="num" id="speedNum">0.0</div>
+      <div class="unit" id="speedUnit">mph</div>
+      <div class="alt" id="speedAlt"></div>
+    </div>
+    <div class="row">
+      <button id="slower" aria-label="Slower">&minus; Slower</button>
+      <button id="faster" aria-label="Faster">+ Faster</button>
+    </div>
+    <div class="presets" id="presets"></div>
+    <div class="card stats">
+      <div><b id="time">00:00</b><span>time</span></div>
+      <div><b id="dist">0.00</b><span id="distUnit">mi</span></div>
+      <div><b id="state">Stopped</b><span>belt</span></div>
+    </div>
+    <button id="startStop" class="go">START</button>
+    <div class="row">
+      <button id="unitBtn" class="link">Switch to km/h</button>
+      <button id="disconnectBtn" class="link">Disconnect</button>
+    </div>
+    <p class="small" id="msg"></p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

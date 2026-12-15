@@ -1,0 +1,16 @@
+{
+  "name": "walking-pad-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run build.ts",
+    "dev": "bun run build.ts && bunx wrangler pages dev dist",
+    "test": "bun test",
+    "deploy": "bun run build.ts && bunx wrangler pages deploy dist --project-name walking-pad"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/web-bluetooth": "latest",
+    "typescript": "^5"
+  }
+}
