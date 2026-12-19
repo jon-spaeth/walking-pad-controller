@@ -1,5 +1,17 @@
 import { test, expect } from "bun:test";
-import { buildCadenzaInit, buildStartBelt, buildStopBelt, buildSetSpeed, mphToKmh, kmhToMph } from "./protocol";
+import {
+  buildCadenzaInit,
+  buildStartBelt,
+  buildStopBelt,
+  buildSetSpeed,
+  mphToKmh,
+  kmhToMph,
+  canonicalUuid,
+  VENDOR_SERVICE,
+  VENDOR_SERVICE_UUID,
+  FTMS_SERVICE,
+  FTMS_SERVICE_UUID,
+} from "./protocol";
 
 test("start/stop packets match the original app", () => {
   expect(Array.from(buildStartBelt())).toEqual([0xa9, 0xa3, 0x01, 0x01, 0x0a]);
@@ -18,4 +30,10 @@ test("unit conversion", () => {
   expect(mphToKmh(1)).toBe(1.6);
   expect(mphToKmh(2)).toBe(3.2);
   expect(kmhToMph(1.609344)).toBeCloseTo(1, 5);
+});
+test("canonical UUID formatting", () => {
+  expect(canonicalUuid(VENDOR_SERVICE)).toBe("0000fff0-0000-1000-8000-00805f9b34fb");
+  expect(VENDOR_SERVICE_UUID).toBe("0000fff0-0000-1000-8000-00805f9b34fb");
+  expect(canonicalUuid(FTMS_SERVICE)).toBe("00001826-0000-1000-8000-00805f9b34fb");
+  expect(FTMS_SERVICE_UUID).toBe("00001826-0000-1000-8000-00805f9b34fb");
 });

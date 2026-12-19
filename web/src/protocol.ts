@@ -1,11 +1,23 @@
+/** Convert a 16-bit Bluetooth SIG UUID (e.g. 0xfff0) to a canonical 128-bit lowercase UUID string. */
+export function canonicalUuid(short: number): string {
+  return `0000${short.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb`;
+}
+
 // Vendor service (fff0) — control channel
 export const VENDOR_SERVICE = 0xfff0;
 export const VENDOR_NOTIFY = 0xfff1;
 export const VENDOR_WRITE = 0xfff2;
 
+export const VENDOR_SERVICE_UUID = canonicalUuid(VENDOR_SERVICE);
+export const VENDOR_NOTIFY_UUID = canonicalUuid(VENDOR_NOTIFY);
+export const VENDOR_WRITE_UUID = canonicalUuid(VENDOR_WRITE);
+
 // FTMS service (1826) — data notifications only
 export const FTMS_SERVICE = 0x1826;
 export const TREADMILL_DATA = 0x2acd;
+
+export const FTMS_SERVICE_UUID = canonicalUuid(FTMS_SERVICE);
+export const TREADMILL_DATA_UUID = canonicalUuid(TREADMILL_DATA);
 
 // ESLINKER packet header / commands
 export const ESL_HEADER = 0xa9;
