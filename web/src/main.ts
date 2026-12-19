@@ -1,5 +1,5 @@
 import { WalkingPadController, type Status } from "./controller";
-import { WebBleAdapter } from "./ble";
+import { WebBleAdapter, BleStepError, describeError, isUserCancelledError } from "./ble";
 import {
   MIN_SPEED_KMH, MAX_SPEED_KMH, kmhToMph, mphToKmh,
 } from "./protocol";
@@ -53,7 +53,7 @@ function buildPresets() {
 async function act(fn: () => Promise<void>) {
   if (busy) return;
   busy = true;
-  try { say(""); await fn(); } catch (e: any) { say(e?.message ?? String(e), true); }
+  try { say(""); await fn(); } catch (e: unknown) { say(describeError(e), true); }
   finally { busy = false; render(); }
 }
 
@@ -84,12 +84,16 @@ async function connect(showAll: boolean) {
   const btn = $<HTMLButtonElement>("connectBtn"); btn.disabled = true; btn.textContent = "Connecting…";
   try {
     await adapter.connect(showAll);
-    await pad.initConnection();
+    try {
+      await pad.initConnection();
+    } catch (e: unknown) {
+      throw e instanceof BleStepError ? e : new BleStepError("Treadmill handshake", e);
+    }
     status = { running: false, speedKmh: 0, elapsedSec: 0, distanceM: 0 };
     show(true); render(); lockScreen();
     say(`Connected to ${adapter.deviceName}`);
-  } catch (e: any) {
-    if (e?.name !== "NotFoundError") err.textContent = e?.message ?? String(e); // NotFoundError = picker dismissed
+  } catch (e: unknown) {
+    if (!isUserCancelledError(e)) err.textContent = describeError(e);
     try { await adapter.disconnect(); } catch {}
   } finally {
     btn.disabled = false; btn.textContent = "Connect";
